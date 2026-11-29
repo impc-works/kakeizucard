@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>家系図</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <main class="page">
+        <header class="header">
+            <h1>家系図</h1>
+            <button id="homeButton" class="secondary-button" type="button">人物一覧</button>
+        </header>
+
+        <section class="search-panel">
+            <label for="searchInput">人物検索</label>
+            <input id="searchInput" type="search" placeholder="名前・出生地で検索">
+            <div id="searchResults" class="search-results"></div>
+        </section>
+
+        <nav id="breadcrumb" class="breadcrumb" aria-label="現在位置"></nav>
+        <section id="personCard" class="card"></section>
+        <section id="editor" class="card editor" hidden></section>
+    </main>
+    <script src="app.js"></script>
+</body>
+</html>
