@@ -245,6 +245,43 @@ function addParent(parentId, childId, type, includeSpouse = true) {
     saveData();
 }
 
+
+function syncSpouseChildren(spouseId, personId, includeAdopted) {
+    // 相手の実子は、自分の実子として登録
+    const biologicalChildren = getChildren(
+        spouseId,
+        "biologicalParents"
+    );
+
+    biologicalChildren.forEach(childId => {
+        addParent(
+            personId,
+            childId,
+            "biologicalParents",
+            false
+        );
+    });
+
+    // チェックありなら、相手の養子も自分の養子として登録
+    if (includeAdopted) {
+        const adoptedChildren = getChildren(
+            spouseId,
+            "adoptiveParents"
+        );
+
+        adoptedChildren.forEach(childId => {
+            addParent(
+                personId,
+                childId,
+                "adoptiveParents",
+                false
+            );
+        });
+    }
+}
+
+
+
 function removeAdoptiveParent(parentId, childId) {
     appData.relationships.adoptiveParents =
         appData.relationships.adoptiveParents.filter(item =>
@@ -501,15 +538,23 @@ function showEditForm() {
 
         <hr>
 
-        <h3>配偶者</h3>
 
-        <form id="spouseForm">
-            <select name="spouseId">
-                <option value="">配偶者なし</option>
-                ${makeOptions(spouseId)}
-            </select>
-            <button type="submit">配偶者を設定</button>
-        </form>
+<h3>配偶者</h3>
+
+<form id="spouseForm">
+    <select name="spouseId">
+        <option value="">配偶者なし</option>
+        ${makeOptions(spouseId)}
+    </select>
+
+    <label>
+        <input type="checkbox" name="includeAdopted" checked>
+        相手の養子も自分の養子として登録する
+    </label>
+
+    <button type="submit">配偶者を設定</button>
+</form>
+
 
         <h3>親として登録</h3>
 
