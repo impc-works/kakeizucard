@@ -58,6 +58,11 @@
     .empty { color: var(--muted); font-size: 14px; padding: 10px 0; }
     .status { min-height: 22px; color: var(--muted); font-size: 13px; margin-top: 10px; }
     .hidden { display: none !important; }
+    .hint { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 8px 0 0; }
+    .relation-list { display: grid; gap: 8px; }
+    .relation-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
+    .relation-text { min-width: 0; overflow-wrap: anywhere; }
+    .relation-item button { flex-shrink: 0; }
     @media (max-width: 560px) { main { padding: 12px; } .field-grid { grid-template-columns: 1fr; } header { padding: 12px; } }
   </style>
 </head>
@@ -85,8 +90,54 @@
     </section>
 
     <section class="panel">
+      <h2>関係を登録</h2>
+      <form id="relationForm">
+        <label for="basePersonSelect">基準となる人物</label>
+        <select id="basePersonSelect" required></select>
+        <label for="relationKind">追加する関係</label>
+        <select id="relationKind">
+          <option value="father">父として追加</option>
+          <option value="mother">母として追加</option>
+          <option value="child">子として追加</option>
+          <option value="spouse">配偶者として追加</option>
+        </select>
+        <div id="parentTypeArea">
+          <label for="relationshipType">親子関係の種類</label>
+          <select id="relationshipType"><option value="biological">実親・実子</option><option value="adoptive">養親・養子</option></select>
+        </div>
+        <div id="childRoleArea" class="hidden">
+          <label for="childParentRole">基準人物の親としての立場</label>
+          <select id="childParentRole"><option value="father">父</option><option value="mother">母</option></select>
+          <p class="hint">性別から自動判定せず、父・母の役割を選択します。</p>
+        </div>
+        <label for="targetPersonMode">追加する人物</label>
+        <select id="targetPersonMode"><option value="existing">登録済みの人物から選ぶ</option><option value="new">新しい人物を登録して追加</option></select>
+        <div id="existingPersonArea">
+          <label for="targetPersonSelect">人物を選択</label><select id="targetPersonSelect"></select>
+        </div>
+        <div id="newPersonArea" class="hidden">
+          <div class="field-grid">
+            <div class="full"><label for="relationNewName">氏名（必須）</label><input id="relationNewName" maxlength="100"></div>
+            <div><label for="relationNewGender">性別</label><select id="relationNewGender"><option value="unset">未設定</option><option value="male">男性</option><option value="female">女性</option></select></div>
+            <div><label for="relationNewBirthDate">生年月日</label><input id="relationNewBirthDate" type="date"></div>
+            <div class="full"><label for="relationNewBirthplace">出生地</label><input id="relationNewBirthplace" maxlength="200"></div>
+            <div class="full"><label for="relationNewMemo">メモ</label><textarea id="relationNewMemo" maxlength="5000"></textarea></div>
+          </div>
+        </div>
+        <div class="actions" style="margin-top:14px"><button id="addRelationButton" class="primary" type="submit">関係を登録</button></div>
+      </form>
+      <div id="relationStatus" class="status" aria-live="polite"></div>
+      <p class="hint">親を追加したとき、同じ種類のもう一方の親が登録済みであれば、親同士を配偶者として自動登録します。子を追加したとき、基準人物に配偶者がいれば、配偶者も反対側の親として登録します。</p>
+    </section>
+
+    <section class="panel">
       <h2>登録済み人物</h2>
       <div id="personList" class="person-list"></div>
+    </section>
+
+    <section class="panel">
+      <h2>登録済みの関係</h2>
+      <div id="relationList" class="relation-list"></div>
     </section>
 
     <section class="panel">
@@ -140,19 +191,35 @@
       }
 
       const parentRelationKeys = new Set();
+      const occupiedParentRoles = new Set();
+      const parentGraph = new Map();
       for (const relation of candidateData.parentChildRelations) {
         if (!relation || !personIds.has(relation.parentId) || !personIds.has(relation.childId) || relation.parentId === relation.childId || !["father", "mother"].includes(relation.parentRole) || !["biological", "adoptive"].includes(relation.relationshipType)) throw new Error("親子関係データに不正な項目があります。");
         const relationKey = [relation.parentId, relation.childId, relation.parentRole, relation.relationshipType].join("|");
         if (parentRelationKeys.has(relationKey)) throw new Error("親子関係が重複しています。");
         parentRelationKeys.add(relationKey);
+        const roleKey = [relation.childId, relation.parentRole, relation.relationshipType].join("|");
+        if (occupiedParentRoles.has(roleKey)) throw new Error("同じ子に同じ種類・立場の親が複数登録されています。");
+        occupiedParentRoles.add(roleKey);
+        if (!parentGraph.has(relation.parentId)) parentGraph.set(relation.parentId, []);
+        parentGraph.get(relation.parentId).push(relation.childId);
+      }
+      for (const [parentId, childIds] of parentGraph.entries()) {
+        for (const childId of childIds) {
+          if (hasDirectedPath(parentGraph, childId, parentId)) throw new Error("親子関係が循環しています。");
+        }
       }
 
       const spouseRelationKeys = new Set();
+      const spousePersonIds = new Set();
       for (const relation of candidateData.spouseRelations) {
         if (!relation || !personIds.has(relation.personAId) || !personIds.has(relation.personBId) || relation.personAId === relation.personBId) throw new Error("配偶者関係データに不正な項目があります。");
         const relationKey = [relation.personAId, relation.personBId].sort().join("|");
         if (spouseRelationKeys.has(relationKey)) throw new Error("配偶者関係が重複しています。");
+        if (spousePersonIds.has(relation.personAId) || spousePersonIds.has(relation.personBId)) throw new Error("同時に複数の配偶者が登録されています。");
         spouseRelationKeys.add(relationKey);
+        spousePersonIds.add(relation.personAId);
+        spousePersonIds.add(relation.personBId);
       }
 
       if (candidateData.displaySettings && candidateData.displaySettings.parentMode && !["biological", "adoptive"].includes(candidateData.displaySettings.parentMode)) throw new Error("親の表示モードが正しくありません。");
@@ -210,6 +277,20 @@
       renderPeople();
     }
 
+    function getPerson(personId) {
+      return appData.people.find(person => person.id === personId) || null;
+    }
+
+    function getPersonLabel(personId) {
+      return getPerson(personId)?.name || "不明な人物";
+    }
+
+    function getSpouseId(personId) {
+      const relation = appData.spouseRelations.find(item => item.personAId === personId || item.personBId === personId);
+      if (!relation) return null;
+      return relation.personAId === personId ? relation.personBId : relation.personAId;
+    }
+
     function renderPeople() {
       const listElement = document.getElementById("personList");
       listElement.replaceChildren();
@@ -218,30 +299,290 @@
         emptyMessage.className = "empty";
         emptyMessage.textContent = "まだ人物が登録されていません。";
         listElement.appendChild(emptyMessage);
+      } else {
+        for (const person of appData.people) {
+          const itemElement = document.createElement("div");
+          itemElement.className = "person-item";
+          const mainElement = document.createElement("div");
+          mainElement.className = "person-main";
+          const nameElement = document.createElement("div");
+          nameElement.className = "person-name";
+          const genderDot = document.createElement("span");
+          genderDot.className = "gender-dot gender-" + person.gender;
+          nameElement.append(genderDot, document.createTextNode(person.name));
+          const metaElement = document.createElement("div");
+          metaElement.className = "person-meta";
+          const genderLabel = { male: "男性", female: "女性", unset: "未設定" }[person.gender];
+          metaElement.textContent = [genderLabel, person.birthDate || "生年月日未登録"].join(" / ");
+          mainElement.append(nameElement, metaElement);
+          const deleteButton = document.createElement("button");
+          deleteButton.type = "button";
+          deleteButton.className = "danger";
+          deleteButton.textContent = "削除";
+          deleteButton.addEventListener("click", () => deletePerson(person.id));
+          itemElement.append(mainElement, deleteButton);
+          listElement.appendChild(itemElement);
+        }
+      }
+      renderPersonSelects();
+    }
+
+    function renderPersonSelects() {
+      const baseSelect = document.getElementById("basePersonSelect");
+      const targetSelect = document.getElementById("targetPersonSelect");
+      const previousBaseId = baseSelect.value;
+      const previousTargetId = targetSelect.value;
+      baseSelect.replaceChildren();
+      targetSelect.replaceChildren();
+      for (const person of appData.people) {
+        const genderLabel = { male: "男性", female: "女性", unset: "性別未設定" }[person.gender];
+        const baseOption = document.createElement("option");
+        baseOption.value = person.id;
+        baseOption.textContent = person.name + "（" + genderLabel + "）";
+        baseSelect.appendChild(baseOption);
+        const targetOption = document.createElement("option");
+        targetOption.value = person.id;
+        targetOption.textContent = person.name + "（" + genderLabel + "）";
+        targetSelect.appendChild(targetOption);
+      }
+      if (appData.people.some(person => person.id === previousBaseId)) baseSelect.value = previousBaseId;
+      else if (appData.displaySettings.rootPersonId) baseSelect.value = appData.displaySettings.rootPersonId;
+      if (appData.people.some(person => person.id === previousTargetId)) targetSelect.value = previousTargetId;
+      updateRelationFormState();
+    }
+
+    function renderRelations() {
+      const listElement = document.getElementById("relationList");
+      listElement.replaceChildren();
+      const relations = [];
+      for (const relation of appData.parentChildRelations) {
+        const relationTypeLabel = relation.relationshipType === "biological" ? "実" : "養";
+        const roleLabel = relation.parentRole === "father" ? "父" : "母";
+        relations.push({
+          text: getPersonLabel(relation.parentId) + " → " + getPersonLabel(relation.childId) + "（" + relationTypeLabel + roleLabel + "）",
+          removable: relation.relationshipType === "adoptive",
+          onRemove: () => removeParentChildRelation(relation)
+        });
+      }
+      for (const relation of appData.spouseRelations) {
+        relations.push({
+          text: getPersonLabel(relation.personAId) + " — " + getPersonLabel(relation.personBId) + "（配偶者）",
+          removable: true,
+          onRemove: () => removeSpouseRelation(relation)
+        });
+      }
+      if (relations.length === 0) {
+        const emptyMessage = document.createElement("p");
+        emptyMessage.className = "empty";
+        emptyMessage.textContent = "まだ関係が登録されていません。";
+        listElement.appendChild(emptyMessage);
         return;
       }
-      for (const person of appData.people) {
+      for (const relation of relations) {
         const itemElement = document.createElement("div");
-        itemElement.className = "person-item";
-        const mainElement = document.createElement("div");
-        mainElement.className = "person-main";
-        const nameElement = document.createElement("div");
-        nameElement.className = "person-name";
-        const genderDot = document.createElement("span");
-        genderDot.className = "gender-dot gender-" + person.gender;
-        nameElement.append(genderDot, document.createTextNode(person.name));
-        const metaElement = document.createElement("div");
-        metaElement.className = "person-meta";
-        const genderLabel = { male: "男性", female: "女性", unset: "未設定" }[person.gender];
-        metaElement.textContent = [genderLabel, person.birthDate || "生年月日未登録"].join(" / ");
-        mainElement.append(nameElement, metaElement);
-        const deleteButton = document.createElement("button");
-        deleteButton.type = "button";
-        deleteButton.className = "danger";
-        deleteButton.textContent = "削除";
-        deleteButton.addEventListener("click", () => deletePerson(person.id));
-        itemElement.append(mainElement, deleteButton);
+        itemElement.className = "relation-item";
+        const textElement = document.createElement("div");
+        textElement.className = "relation-text";
+        textElement.textContent = relation.text;
+        const removeButton = document.createElement("button");
+        removeButton.type = "button";
+        removeButton.textContent = relation.removable ? "解除" : "解除不可";
+        removeButton.disabled = !relation.removable;
+        if (relation.removable) {
+          removeButton.className = "danger";
+          removeButton.addEventListener("click", relation.onRemove);
+        }
+        itemElement.append(textElement, removeButton);
         listElement.appendChild(itemElement);
+      }
+    }
+
+    function hasDirectedPath(graph, startId, targetId) {
+      const visitedIds = new Set();
+      const pendingIds = [startId];
+      while (pendingIds.length) {
+        const currentId = pendingIds.pop();
+        if (currentId === targetId) return true;
+        if (visitedIds.has(currentId)) continue;
+        visitedIds.add(currentId);
+        for (const nextId of graph.get(currentId) || []) pendingIds.push(nextId);
+      }
+      return false;
+    }
+
+    function addParentChildRelation(parentId, childId, parentRole, relationshipType, replaceExistingAdoptive = false) {
+      if (parentId === childId) throw new Error("自分自身を親または子として登録することはできません。");
+      const duplicate = appData.parentChildRelations.some(relation =>
+        relation.parentId === parentId && relation.childId === childId && relation.parentRole === parentRole && relation.relationshipType === relationshipType
+      );
+      if (duplicate) throw new Error("同じ親子関係がすでに登録されています。");
+      const occupiedRelation = appData.parentChildRelations.find(relation =>
+        relation.childId === childId && relation.parentRole === parentRole && relation.relationshipType === relationshipType
+      );
+      if (occupiedRelation) {
+        if (relationshipType === "biological") throw new Error("実父・実母は、それぞれ1人まで登録できます。");
+        if (!replaceExistingAdoptive) throw new Error("この立場の養親はすでに登録されています。");
+      }
+      const graph = new Map();
+      for (const relation of appData.parentChildRelations) {
+        if (relation === occupiedRelation) continue;
+        if (!graph.has(relation.parentId)) graph.set(relation.parentId, []);
+        graph.get(relation.parentId).push(relation.childId);
+      }
+      if (hasDirectedPath(graph, childId, parentId)) throw new Error("この関係を追加すると親子関係が循環するため登録できません。");
+      if (occupiedRelation) appData.parentChildRelations = appData.parentChildRelations.filter(relation => relation !== occupiedRelation);
+      appData.parentChildRelations.push({ parentId, childId, parentRole, relationshipType });
+    }
+
+    function addSpouseRelation(personAId, personBId) {
+      if (personAId === personBId) throw new Error("同じ人物を配偶者として登録することはできません。");
+      const spouseA = getSpouseId(personAId);
+      const spouseB = getSpouseId(personBId);
+      if (spouseA === personBId && spouseB === personAId) return false;
+      if (spouseA || spouseB) throw new Error("どちらかの人物に現在の配偶者が登録されています。先に配偶者関係を解除してください。");
+      appData.spouseRelations.push({ personAId, personBId });
+      return true;
+    }
+
+    function tryAutoConnectParentsAsSpouses(childId, relationshipType) {
+      const parents = appData.parentChildRelations.filter(relation => relation.childId === childId && relation.relationshipType === relationshipType);
+      if (parents.length !== 2) return "";
+      const father = parents.find(relation => relation.parentRole === "father");
+      const mother = parents.find(relation => relation.parentRole === "mother");
+      if (!father || !mother) return "";
+      try {
+        return addSpouseRelation(father.parentId, mother.parentId) ? "もう一方の親と配偶者関係も自動登録しました。" : "";
+      } catch (error) {
+        return "親子関係は登録しましたが、親同士の配偶者関係は自動登録できませんでした：" + error.message;
+      }
+    }
+
+    function updateRelationFormState() {
+      const kind = document.getElementById("relationKind").value;
+      const targetMode = document.getElementById("targetPersonMode").value;
+      document.getElementById("parentTypeArea").classList.toggle("hidden", kind === "spouse");
+      document.getElementById("childRoleArea").classList.toggle("hidden", kind !== "child");
+      document.getElementById("existingPersonArea").classList.toggle("hidden", targetMode !== "existing");
+      document.getElementById("newPersonArea").classList.toggle("hidden", targetMode !== "new");
+      document.getElementById("relationNewName").required = targetMode === "new";
+      document.getElementById("targetPersonSelect").required = targetMode === "existing";
+      document.getElementById("addRelationButton").disabled = appData.people.length === 0;
+    }
+
+    function removeParentChildRelation(relation) {
+      if (relation.relationshipType !== "adoptive") return;
+      const confirmed = window.confirm("「" + getPersonLabel(relation.parentId) + "」と「" + getPersonLabel(relation.childId) + "」の養親子関係だけを解除します。人物情報やほかの関係は変更しません。\n\n解除しますか？");
+      if (!confirmed) return;
+      appData.parentChildRelations = appData.parentChildRelations.filter(item => item !== relation);
+      scheduleSave();
+      renderRelations();
+    }
+
+    function removeSpouseRelation(relation) {
+      const confirmed = window.confirm("「" + getPersonLabel(relation.personAId) + "」と「" + getPersonLabel(relation.personBId) + "」の配偶者関係だけを解除します。親子関係は変更しません。\n\n解除しますか？");
+      if (!confirmed) return;
+      appData.spouseRelations = appData.spouseRelations.filter(item => item !== relation);
+      scheduleSave();
+      renderRelations();
+    }
+
+    function registerRelation(event) {
+      event.preventDefault();
+      const status = document.getElementById("relationStatus");
+      const baseId = document.getElementById("basePersonSelect").value;
+      const kind = document.getElementById("relationKind").value;
+      const targetMode = document.getElementById("targetPersonMode").value;
+      const type = document.getElementById("relationshipType").value;
+      if (!getPerson(baseId)) { status.textContent = "基準人物を先に登録してください。"; return; }
+
+      let targetId = document.getElementById("targetPersonSelect").value;
+      let createdPerson = false;
+      if (targetMode === "new") {
+        const name = document.getElementById("relationNewName").value.trim();
+        if (!name) { status.textContent = "追加する人物の氏名を入力してください。"; return; }
+        const person = addPerson({
+          name,
+          gender: document.getElementById("relationNewGender").value,
+          birthDate: document.getElementById("relationNewBirthDate").value,
+          birthplace: document.getElementById("relationNewBirthplace").value,
+          memo: document.getElementById("relationNewMemo").value
+        });
+        targetId = person.id;
+        createdPerson = true;
+      }
+      if (!targetId || !getPerson(targetId)) { status.textContent = "追加する人物を選択してください。"; return; }
+      if (targetId === baseId) {
+        if (createdPerson) appData.people = appData.people.filter(person => person.id !== targetId);
+        status.textContent = "同じ人物同士の関係は登録できません。";
+        return;
+      }
+
+      const previousParentChildRelations = appData.parentChildRelations.slice();
+      const previousSpouseRelations = appData.spouseRelations.slice();
+      try {
+        let message = "";
+        if (kind === "spouse") {
+          addSpouseRelation(baseId, targetId);
+          message = "配偶者関係を登録しました。";
+        } else if (kind === "father" || kind === "mother") {
+          const role = kind;
+          const oldAdoptive = type === "adoptive" ? appData.parentChildRelations.find(relation =>
+            relation.childId === baseId && relation.parentRole === role && relation.relationshipType === "adoptive"
+          ) : null;
+          let replaceOld = false;
+          if (oldAdoptive) {
+            replaceOld = window.confirm("すでに養" + (role === "father" ? "父" : "母") + "として「" + getPersonLabel(oldAdoptive.parentId) + "」が登録されています。\n新しい人物に置き換えると、以前の関係はアプリ上から削除されます。必要であれば以前の養親情報をメモに記録してください。\n\n置き換えますか？");
+            if (!replaceOld) {
+              if (createdPerson) appData.people = appData.people.filter(person => person.id !== targetId);
+              renderPeople();
+              return;
+            }
+          }
+          addParentChildRelation(targetId, baseId, role, type, replaceOld);
+          const autoMessage = tryAutoConnectParentsAsSpouses(baseId, type);
+          message = "親子関係を登録しました。" + (autoMessage ? " " + autoMessage : "");
+        } else if (kind === "child") {
+          const role = document.getElementById("childParentRole").value;
+          const otherRole = role === "father" ? "mother" : "father";
+          const spouseId = getSpouseId(baseId);
+          let includeSpouse = Boolean(spouseId);
+          if (spouseId) {
+            const occupied = appData.parentChildRelations.find(relation =>
+              relation.childId === targetId && relation.parentRole === otherRole && relation.relationshipType === type
+            );
+            if (occupied && occupied.parentId !== spouseId) {
+              includeSpouse = window.confirm("配偶者を反対側の親として登録しようとしましたが、その立場にはすでに別の人物が登録されています。配偶者の親子関係は追加せず、基準人物だけを親として登録しますか？");
+              if (!includeSpouse) {
+                if (createdPerson) appData.people = appData.people.filter(person => person.id !== targetId);
+                renderPeople();
+                return;
+              }
+            }
+          }
+          addParentChildRelation(baseId, targetId, role, type);
+          if (includeSpouse && spouseId) {
+            addParentChildRelation(spouseId, targetId, otherRole, type);
+            message = "基準人物と配偶者を、両方とも親として登録しました。";
+          } else message = "親子関係を登録しました。";
+          const autoMessage = tryAutoConnectParentsAsSpouses(targetId, type);
+          if (autoMessage) message += " " + autoMessage;
+        }
+        scheduleSave();
+        renderPeople();
+        renderRelations();
+        if (targetMode === "new") {
+          document.getElementById("relationForm").reset();
+          document.getElementById("targetPersonMode").value = "existing";
+          updateRelationFormState();
+        }
+        status.textContent = message;
+      } catch (error) {
+        appData.parentChildRelations = previousParentChildRelations;
+        appData.spouseRelations = previousSpouseRelations;
+        if (createdPerson) appData.people = appData.people.filter(person => person.id !== targetId);
+        status.textContent = error.message;
+        renderPeople();
+        renderRelations();
       }
     }
 
@@ -257,6 +598,7 @@
       delete appData.displaySettings.siblingOrders[personId];
       scheduleSave();
       renderPeople();
+      renderRelations();
     }
 
     function exportAppData() {
@@ -277,6 +619,8 @@
       if (!file) return;
       try {
         const importedData = JSON.parse(await file.text());
+        if (!importedData.displaySettings) importedData.displaySettings = createEmptyAppData().displaySettings;
+        if (!importedData.displaySettings.siblingOrders) importedData.displaySettings.siblingOrders = {};
         validateAppData(importedData);
         const confirmed = window.confirm("読み込んだJSONで現在のデータをすべて置き換えます。\n先に現在のデータを書き出しておくことをおすすめします。\n\n置き換えますか？");
         if (!confirmed) return;
@@ -285,6 +629,7 @@
         if (!appData.displaySettings.siblingOrders) appData.displaySettings.siblingOrders = {};
         saveAppData();
         renderPeople();
+        renderRelations();
         document.getElementById("dataStatus").textContent = "JSONを読み込みました。";
       } catch (error) {
         window.alert("JSONを読み込めませんでした。現在のデータは変更していません。\n\n" + error.message);
@@ -312,6 +657,9 @@
       document.getElementById("formStatus").textContent = "人物を登録しました。";
     });
 
+    document.getElementById("relationForm").addEventListener("submit", registerRelation);
+    document.getElementById("relationKind").addEventListener("change", updateRelationFormState);
+    document.getElementById("targetPersonMode").addEventListener("change", updateRelationFormState);
     document.getElementById("exportButton").addEventListener("click", exportAppData);
     document.getElementById("importFile").addEventListener("change", event => importAppData(event.currentTarget.files[0]));
     document.getElementById("resetButton").addEventListener("click", () => {
@@ -320,10 +668,14 @@
       appData = createEmptyAppData();
       saveAppData();
       renderPeople();
+      renderRelations();
       document.getElementById("dataStatus").textContent = "すべてのデータを初期化しました。";
+      document.getElementById("relationStatus").textContent = "";
     });
 
     renderPeople();
+    renderRelations();
+    updateRelationFormState();
   </script>
 </body>
 </html>
