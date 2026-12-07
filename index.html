@@ -1,28 +1,329 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ja">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>家系図</title>
-    <link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f3ef">
+  <title>家系図アプリ</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --background: #f5f3ef;
+      --surface: #fff;
+      --text: #292824;
+      --muted: #77736b;
+      --line: #d8d3ca;
+      --accent: #536b8a;
+      --danger: #a33d36;
+      --male: #dce9f5;
+      --female: #f5dfe6;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--background); color: var(--text); }
+    header {
+      position: sticky; top: 0; z-index: 2; display: flex; align-items: center;
+      justify-content: space-between; gap: 12px; padding: 14px 16px;
+      background: rgba(245,243,239,.96); border-bottom: 1px solid var(--line);
+    }
+    h1 { margin: 0; font-size: 18px; }
+    main { max-width: 900px; margin: 0 auto; padding: 16px; }
+    .notice { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 0 0 16px; }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+    .panel h2 { margin: 0 0 12px; font-size: 16px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    button, .file-button {
+      min-height: 42px; border: 1px solid var(--line); border-radius: 9px;
+      padding: 9px 13px; background: white; color: var(--text); font: inherit; cursor: pointer;
+    }
+    button.primary { color: white; background: var(--accent); border-color: var(--accent); }
+    button.danger { color: var(--danger); }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 5px; }
+    input, select, textarea {
+      width: 100%; min-height: 42px; border: 1px solid var(--line); border-radius: 8px;
+      padding: 9px 10px; background: white; color: var(--text); font: inherit;
+    }
+    textarea { min-height: 90px; resize: vertical; }
+    .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+    .field-grid .full { grid-column: 1 / -1; }
+    .person-list { display: grid; gap: 8px; }
+    .person-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
+    .person-main { min-width: 0; }
+    .person-name { font-weight: 600; overflow-wrap: anywhere; }
+    .person-meta { color: var(--muted); font-size: 12px; margin-top: 3px; }
+    .gender-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1px solid #aaa; margin-right: 7px; vertical-align: -1px; }
+    .gender-male { background: var(--male); }
+    .gender-female { background: var(--female); }
+    .gender-unset { background: white; }
+    .empty { color: var(--muted); font-size: 14px; padding: 10px 0; }
+    .status { min-height: 22px; color: var(--muted); font-size: 13px; margin-top: 10px; }
+    .hidden { display: none !important; }
+    @media (max-width: 560px) { main { padding: 12px; } .field-grid { grid-template-columns: 1fr; } header { padding: 12px; } }
+  </style>
 </head>
 <body>
-    <main class="page">
-        <header class="header">
-            <h1>家系図</h1>
-            <button id="homeButton" class="secondary-button" type="button">人物一覧</button>
-        </header>
+  <header>
+    <h1>家系図アプリ</h1>
+    <span id="saveState" aria-live="polite">保存準備完了</span>
+  </header>
+  <main>
+    <p class="notice">新しい家系図アプリのデータ管理部分です。人物情報と親子・配偶者の関係を分けて保存します。家系図の表示や関係登録は次の工程で追加します。</p>
 
-        <section class="search-panel">
-            <label for="searchInput">人物検索</label>
-            <input id="searchInput" type="search" placeholder="名前・出生地で検索">
-            <div id="searchResults" class="search-results"></div>
-        </section>
+    <section class="panel">
+      <h2>人物を登録</h2>
+      <form id="personForm">
+        <div class="field-grid">
+          <div class="full"><label for="personName">氏名（必須）</label><input id="personName" name="name" required maxlength="100" autocomplete="name"></div>
+          <div><label for="personGender">性別</label><select id="personGender" name="gender"><option value="unset">未設定</option><option value="male">男性</option><option value="female">女性</option></select></div>
+          <div><label for="personBirthDate">生年月日</label><input id="personBirthDate" name="birthDate" type="date"></div>
+          <div class="full"><label for="personBirthplace">出生地</label><input id="personBirthplace" name="birthplace" maxlength="200"></div>
+          <div class="full"><label for="personMemo">メモ</label><textarea id="personMemo" name="memo" maxlength="5000"></textarea></div>
+        </div>
+        <div class="actions" style="margin-top:14px"><button class="primary" type="submit">人物を登録</button><button type="reset">入力をクリア</button></div>
+      </form>
+      <div id="formStatus" class="status" aria-live="polite"></div>
+    </section>
 
-        <nav id="breadcrumb" class="breadcrumb" aria-label="現在位置"></nav>
-        <section id="personCard" class="card"></section>
-        <section id="editor" class="card editor" hidden></section>
-    </main>
-    <script src="app.js"></script>
+    <section class="panel">
+      <h2>登録済み人物</h2>
+      <div id="personList" class="person-list"></div>
+    </section>
+
+    <section class="panel">
+      <h2>データ管理</h2>
+      <div class="actions">
+        <button id="exportButton" class="primary" type="button">JSONを書き出す</button>
+        <label class="file-button" for="importFile" style="margin:0;display:inline-flex;align-items:center;cursor:pointer">JSONを読み込む</label>
+        <input id="importFile" class="hidden" type="file" accept="application/json,.json">
+        <button id="resetButton" class="danger" type="button">全データを初期化</button>
+      </div>
+      <div id="dataStatus" class="status" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <script>
+    "use strict";
+
+    const STORAGE_KEY = "kakeizu_app_data_v1";
+    const CURRENT_DATA_VERSION = 1;
+
+    function createEmptyAppData() {
+      return {
+        version: CURRENT_DATA_VERSION,
+        people: [],
+        parentChildRelations: [],
+        spouseRelations: [],
+        displaySettings: {
+          rootPersonId: null,
+          parentMode: "biological",
+          siblingOrders: {}
+        }
+      };
+    }
+
+    function createId() {
+      if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
+      return "person-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+    }
+
+    function validateAppData(candidateData) {
+      if (!candidateData || typeof candidateData !== "object" || Array.isArray(candidateData)) throw new Error("JSONの最上位はオブジェクトである必要があります。");
+      if (candidateData.version !== CURRENT_DATA_VERSION) throw new Error("対応していないデータバージョンです。");
+      if (!Array.isArray(candidateData.people) || !Array.isArray(candidateData.parentChildRelations) || !Array.isArray(candidateData.spouseRelations)) throw new Error("人物または関係データの形式が正しくありません。");
+
+      const personIds = new Set();
+      for (const person of candidateData.people) {
+        if (!person || typeof person.id !== "string" || typeof person.name !== "string" || !person.name.trim()) throw new Error("人物データに不正なIDまたは氏名があります。");
+        if (personIds.has(person.id)) throw new Error("人物IDが重複しています: " + person.id);
+        if (!["male", "female", "unset"].includes(person.gender)) throw new Error("性別の値が正しくありません。");
+        personIds.add(person.id);
+      }
+
+      const parentRelationKeys = new Set();
+      for (const relation of candidateData.parentChildRelations) {
+        if (!relation || !personIds.has(relation.parentId) || !personIds.has(relation.childId) || relation.parentId === relation.childId || !["father", "mother"].includes(relation.parentRole) || !["biological", "adoptive"].includes(relation.relationshipType)) throw new Error("親子関係データに不正な項目があります。");
+        const relationKey = [relation.parentId, relation.childId, relation.parentRole, relation.relationshipType].join("|");
+        if (parentRelationKeys.has(relationKey)) throw new Error("親子関係が重複しています。");
+        parentRelationKeys.add(relationKey);
+      }
+
+      const spouseRelationKeys = new Set();
+      for (const relation of candidateData.spouseRelations) {
+        if (!relation || !personIds.has(relation.personAId) || !personIds.has(relation.personBId) || relation.personAId === relation.personBId) throw new Error("配偶者関係データに不正な項目があります。");
+        const relationKey = [relation.personAId, relation.personBId].sort().join("|");
+        if (spouseRelationKeys.has(relationKey)) throw new Error("配偶者関係が重複しています。");
+        spouseRelationKeys.add(relationKey);
+      }
+
+      if (candidateData.displaySettings && candidateData.displaySettings.parentMode && !["biological", "adoptive"].includes(candidateData.displaySettings.parentMode)) throw new Error("親の表示モードが正しくありません。");
+      return true;
+    }
+
+    function loadAppData() {
+      const savedJson = localStorage.getItem(STORAGE_KEY);
+      if (!savedJson) return createEmptyAppData();
+      try {
+        const parsedData = JSON.parse(savedJson);
+        validateAppData(parsedData);
+        return parsedData;
+      } catch (error) {
+        console.error("保存データの読み込みに失敗しました。", error);
+        window.alert("保存データを読み込めませんでした。データは上書きせず、そのまま残しています。\n\n" + error.message);
+        return createEmptyAppData();
+      }
+    }
+
+    let appData = loadAppData();
+    let saveTimerId = null;
+
+    function saveAppData() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+        document.getElementById("saveState").textContent = "保存済み";
+        return true;
+      } catch (error) {
+        console.error("保存に失敗しました。", error);
+        document.getElementById("saveState").textContent = "保存失敗";
+        window.alert("データを保存できませんでした。端末の空き容量やブラウザ設定を確認してください。");
+        return false;
+      }
+    }
+
+    function scheduleSave() {
+      document.getElementById("saveState").textContent = "保存中…";
+      window.clearTimeout(saveTimerId);
+      saveTimerId = window.setTimeout(saveAppData, 150);
+    }
+
+    function addPerson(personInput) {
+      const newPerson = {
+        id: createId(),
+        name: personInput.name.trim(),
+        gender: personInput.gender,
+        birthDate: personInput.birthDate || "",
+        birthplace: personInput.birthplace.trim(),
+        memo: personInput.memo.trim()
+      };
+      appData.people.push(newPerson);
+      if (!appData.displaySettings.rootPersonId) appData.displaySettings.rootPersonId = newPerson.id;
+      scheduleSave();
+      renderPeople();
+    }
+
+    function renderPeople() {
+      const listElement = document.getElementById("personList");
+      listElement.replaceChildren();
+      if (appData.people.length === 0) {
+        const emptyMessage = document.createElement("p");
+        emptyMessage.className = "empty";
+        emptyMessage.textContent = "まだ人物が登録されていません。";
+        listElement.appendChild(emptyMessage);
+        return;
+      }
+      for (const person of appData.people) {
+        const itemElement = document.createElement("div");
+        itemElement.className = "person-item";
+        const mainElement = document.createElement("div");
+        mainElement.className = "person-main";
+        const nameElement = document.createElement("div");
+        nameElement.className = "person-name";
+        const genderDot = document.createElement("span");
+        genderDot.className = "gender-dot gender-" + person.gender;
+        nameElement.append(genderDot, document.createTextNode(person.name));
+        const metaElement = document.createElement("div");
+        metaElement.className = "person-meta";
+        const genderLabel = { male: "男性", female: "女性", unset: "未設定" }[person.gender];
+        metaElement.textContent = [genderLabel, person.birthDate || "生年月日未登録"].join(" / ");
+        mainElement.append(nameElement, metaElement);
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.className = "danger";
+        deleteButton.textContent = "削除";
+        deleteButton.addEventListener("click", () => deletePerson(person.id));
+        itemElement.append(mainElement, deleteButton);
+        listElement.appendChild(itemElement);
+      }
+    }
+
+    function deletePerson(personId) {
+      const targetPerson = appData.people.find(person => person.id === personId);
+      if (!targetPerson) return;
+      const confirmed = window.confirm("「" + targetPerson.name + "」の人物情報と、この人物に関係する親子・配偶者関係を削除します。\nほかの人物の情報は削除されません。この操作は取り消せません。\n\n削除しますか？");
+      if (!confirmed) return;
+      appData.people = appData.people.filter(person => person.id !== personId);
+      appData.parentChildRelations = appData.parentChildRelations.filter(relation => relation.parentId !== personId && relation.childId !== personId);
+      appData.spouseRelations = appData.spouseRelations.filter(relation => relation.personAId !== personId && relation.personBId !== personId);
+      if (appData.displaySettings.rootPersonId === personId) appData.displaySettings.rootPersonId = appData.people[0]?.id ?? null;
+      delete appData.displaySettings.siblingOrders[personId];
+      scheduleSave();
+      renderPeople();
+    }
+
+    function exportAppData() {
+      const fileBlob = new Blob([JSON.stringify(appData, null, 2)], { type: "application/json" });
+      const downloadUrl = URL.createObjectURL(fileBlob);
+      const downloadLink = document.createElement("a");
+      const dateStamp = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+      downloadLink.href = downloadUrl;
+      downloadLink.download = "kakeizu-backup-" + dateStamp + ".json";
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      downloadLink.remove();
+      URL.revokeObjectURL(downloadUrl);
+      document.getElementById("dataStatus").textContent = "JSONを書き出しました。";
+    }
+
+    async function importAppData(file) {
+      if (!file) return;
+      try {
+        const importedData = JSON.parse(await file.text());
+        validateAppData(importedData);
+        const confirmed = window.confirm("読み込んだJSONで現在のデータをすべて置き換えます。\n先に現在のデータを書き出しておくことをおすすめします。\n\n置き換えますか？");
+        if (!confirmed) return;
+        appData = importedData;
+        if (!appData.displaySettings) appData.displaySettings = createEmptyAppData().displaySettings;
+        if (!appData.displaySettings.siblingOrders) appData.displaySettings.siblingOrders = {};
+        saveAppData();
+        renderPeople();
+        document.getElementById("dataStatus").textContent = "JSONを読み込みました。";
+      } catch (error) {
+        window.alert("JSONを読み込めませんでした。現在のデータは変更していません。\n\n" + error.message);
+      } finally {
+        document.getElementById("importFile").value = "";
+      }
+    }
+
+    document.getElementById("personForm").addEventListener("submit", event => {
+      event.preventDefault();
+      const formData = new FormData(event.currentTarget);
+      const personInput = {
+        name: String(formData.get("name") || ""),
+        gender: String(formData.get("gender") || "unset"),
+        birthDate: String(formData.get("birthDate") || ""),
+        birthplace: String(formData.get("birthplace") || ""),
+        memo: String(formData.get("memo") || "")
+      };
+      if (!personInput.name.trim()) {
+        document.getElementById("formStatus").textContent = "氏名を入力してください。";
+        return;
+      }
+      addPerson(personInput);
+      event.currentTarget.reset();
+      document.getElementById("formStatus").textContent = "人物を登録しました。";
+    });
+
+    document.getElementById("exportButton").addEventListener("click", exportAppData);
+    document.getElementById("importFile").addEventListener("change", event => importAppData(event.currentTarget.files[0]));
+    document.getElementById("resetButton").addEventListener("click", () => {
+      const confirmed = window.confirm("登録した人物・関係・設定をすべて削除します。\nこの操作は取り消せません。\n\n初期化しますか？");
+      if (!confirmed) return;
+      appData = createEmptyAppData();
+      saveAppData();
+      renderPeople();
+      document.getElementById("dataStatus").textContent = "すべてのデータを初期化しました。";
+    });
+
+    renderPeople();
+  </script>
 </body>
 </html>
