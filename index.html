@@ -262,19 +262,23 @@
       saveTimerId = window.setTimeout(saveAppData, 150);
     }
 
-    function addPerson(personInput) {
+    function addPerson(personInput, options = {}) {
+      const shouldSave = options.save !== false;
+      const shouldRender = options.render !== false;
       const newPerson = {
         id: createId(),
-        name: personInput.name.trim(),
-        gender: personInput.gender,
-        birthDate: personInput.birthDate || "",
-        birthplace: personInput.birthplace.trim(),
-        memo: personInput.memo.trim()
+        name: String(personInput.name || "").trim(),
+        gender: ["male", "female", "unset"].includes(personInput.gender) ? personInput.gender : "unset",
+        birthDate: String(personInput.birthDate || ""),
+        birthplace: String(personInput.birthplace || "").trim(),
+        memo: String(personInput.memo || "").trim()
       };
+      if (!newPerson.name) throw new Error("氏名を入力してください。");
       appData.people.push(newPerson);
       if (!appData.displaySettings.rootPersonId) appData.displaySettings.rootPersonId = newPerson.id;
-      scheduleSave();
-      renderPeople();
+      if (shouldSave) scheduleSave();
+      if (shouldRender) renderPeople();
+      return newPerson;
     }
 
     function getPerson(personId) {
@@ -497,6 +501,7 @@
 
       let targetId = document.getElementById("targetPersonSelect").value;
       let createdPerson = false;
+      const previousRootPersonId = appData.displaySettings.rootPersonId;
       if (targetMode === "new") {
         const name = document.getElementById("relationNewName").value.trim();
         if (!name) { status.textContent = "追加する人物の氏名を入力してください。"; return; }
@@ -506,13 +511,16 @@
           birthDate: document.getElementById("relationNewBirthDate").value,
           birthplace: document.getElementById("relationNewBirthplace").value,
           memo: document.getElementById("relationNewMemo").value
-        });
+        }, { save: false, render: false });
         targetId = person.id;
         createdPerson = true;
       }
       if (!targetId || !getPerson(targetId)) { status.textContent = "追加する人物を選択してください。"; return; }
       if (targetId === baseId) {
-        if (createdPerson) appData.people = appData.people.filter(person => person.id !== targetId);
+        if (createdPerson) {
+          appData.people = appData.people.filter(person => person.id !== targetId);
+          appData.displaySettings.rootPersonId = previousRootPersonId;
+        }
         status.textContent = "同じ人物同士の関係は登録できません。";
         return;
       }
@@ -533,7 +541,10 @@
           if (oldAdoptive) {
             replaceOld = window.confirm("すでに養" + (role === "father" ? "父" : "母") + "として「" + getPersonLabel(oldAdoptive.parentId) + "」が登録されています。\n新しい人物に置き換えると、以前の関係はアプリ上から削除されます。必要であれば以前の養親情報をメモに記録してください。\n\n置き換えますか？");
             if (!replaceOld) {
-              if (createdPerson) appData.people = appData.people.filter(person => person.id !== targetId);
+              if (createdPerson) {
+                appData.people = appData.people.filter(person => person.id !== targetId);
+                appData.displaySettings.rootPersonId = previousRootPersonId;
+              }
               renderPeople();
               return;
             }
@@ -553,7 +564,10 @@
             if (occupied && occupied.parentId !== spouseId) {
               includeSpouse = window.confirm("配偶者を反対側の親として登録しようとしましたが、その立場にはすでに別の人物が登録されています。配偶者の親子関係は追加せず、基準人物だけを親として登録しますか？");
               if (!includeSpouse) {
-                if (createdPerson) appData.people = appData.people.filter(person => person.id !== targetId);
+                if (createdPerson) {
+                  appData.people = appData.people.filter(person => person.id !== targetId);
+                  appData.displaySettings.rootPersonId = previousRootPersonId;
+                }
                 renderPeople();
                 return;
               }
@@ -579,7 +593,10 @@
       } catch (error) {
         appData.parentChildRelations = previousParentChildRelations;
         appData.spouseRelations = previousSpouseRelations;
-        if (createdPerson) appData.people = appData.people.filter(person => person.id !== targetId);
+        if (createdPerson) {
+          appData.people = appData.people.filter(person => person.id !== targetId);
+          appData.displaySettings.rootPersonId = previousRootPersonId;
+        }
         status.textContent = error.message;
         renderPeople();
         renderRelations();
