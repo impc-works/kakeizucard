@@ -106,7 +106,7 @@
     <section class="screen-view" data-screen="people">
       <p class="notice">人物情報を登録・確認します。親子や配偶者の関係は、関係管理画面で登録します。</p>
       <section class="panel">
-        <h2>人物を登録</h2>
+        <h2 id="personFormTitle">人物を登録</h2>
       <form id="personForm">
         <div class="field-grid">
           <div class="full"><label for="personName">氏名（必須）</label><input id="personName" name="name" required maxlength="100" autocomplete="name"></div>
@@ -115,7 +115,11 @@
           <div class="full"><label for="personBirthplace">出生地</label><input id="personBirthplace" name="birthplace" maxlength="200"></div>
           <div class="full"><label for="personMemo">メモ</label><textarea id="personMemo" name="memo" maxlength="5000"></textarea></div>
         </div>
-        <div class="actions" style="margin-top:14px"><button class="primary" type="submit">人物を登録</button><button type="reset">入力をクリア</button></div>
+        <div class="actions" style="margin-top:14px">
+          <button id="personSubmitButton" class="primary" type="submit">人物を登録</button>
+          <button id="personClearButton" type="button">入力をクリア</button>
+          <button id="personCancelEditButton" type="button" class="hidden">編集をキャンセル</button>
+        </div>
       </form>
       <div id="formStatus" class="status" aria-live="polite"></div>
     </section>
@@ -288,6 +292,8 @@
 
     let appData = loadAppData();
     let saveTimerId = null;
+    // 人物編集対象ID：人物情報だけを更新し、関係データには触れない
+    let editingPersonId = null;
 
     function saveAppData() {
       try {
@@ -325,6 +331,35 @@
       if (shouldSave) scheduleSave();
       if (shouldRender) renderPeople();
       return newPerson;
+    }
+
+    // 人物編集：既存データをフォームに読み込み、人物情報のみを変更する
+    function startPersonEdit(personId) {
+      const person = getPerson(personId);
+      if (!person) return;
+      editingPersonId = personId;
+      document.getElementById("personName").value = person.name;
+      document.getElementById("personGender").value = person.gender;
+      document.getElementById("personBirthDate").value = person.birthDate || "";
+      document.getElementById("personBirthplace").value = person.birthplace || "";
+      document.getElementById("personMemo").value = person.memo || "";
+      document.getElementById("personFormTitle").textContent = "人物情報を編集";
+      document.getElementById("personSubmitButton").textContent = "変更を保存";
+      document.getElementById("personClearButton").classList.add("hidden");
+      document.getElementById("personCancelEditButton").classList.remove("hidden");
+      document.getElementById("formStatus").textContent = "編集中：" + person.name;
+      openScreen("people");
+      document.getElementById("personName").focus();
+    }
+
+    function cancelPersonEdit() {
+      editingPersonId = null;
+      document.getElementById("personForm").reset();
+      document.getElementById("personFormTitle").textContent = "人物を登録";
+      document.getElementById("personSubmitButton").textContent = "人物を登録";
+      document.getElementById("personClearButton").classList.remove("hidden");
+      document.getElementById("personCancelEditButton").classList.add("hidden");
+      document.getElementById("formStatus").textContent = "";
     }
 
     function getPerson(personId) {
@@ -365,12 +400,19 @@
           const genderLabel = { male: "男性", female: "女性", unset: "未設定" }[person.gender];
           metaElement.textContent = [genderLabel, person.birthDate || "生年月日未登録"].join(" / ");
           mainElement.append(nameElement, metaElement);
+          const actionElement = document.createElement("div");
+          actionElement.className = "actions";
+          const editButton = document.createElement("button");
+          editButton.type = "button";
+          editButton.textContent = "編集";
+          editButton.addEventListener("click", () => startPersonEdit(person.id));
           const deleteButton = document.createElement("button");
           deleteButton.type = "button";
           deleteButton.className = "danger";
           deleteButton.textContent = "削除";
           deleteButton.addEventListener("click", () => deletePerson(person.id));
-          itemElement.append(mainElement, deleteButton);
+          actionElement.append(editButton, deleteButton);
+          itemElement.append(mainElement, actionElement);
           listElement.appendChild(itemElement);
         }
       }
@@ -654,6 +696,7 @@
       if (!targetPerson) return;
       const confirmed = window.confirm("「" + targetPerson.name + "」の人物情報と、この人物に関係する親子・配偶者関係を削除します。\nほかの人物の情報は削除されません。この操作は取り消せません。\n\n削除しますか？");
       if (!confirmed) return;
+      if (editingPersonId === personId) cancelPersonEdit();
       appData.people = appData.people.filter(person => person.id !== personId);
       appData.parentChildRelations = appData.parentChildRelations.filter(relation => relation.parentId !== personId && relation.childId !== personId);
       appData.spouseRelations = appData.spouseRelations.filter(relation => relation.personAId !== personId && relation.personBId !== personId);
@@ -705,20 +748,43 @@
       event.preventDefault();
       const formData = new FormData(event.currentTarget);
       const personInput = {
-        name: String(formData.get("name") || ""),
+        name: String(formData.get("name") || "").trim(),
         gender: String(formData.get("gender") || "unset"),
         birthDate: String(formData.get("birthDate") || ""),
-        birthplace: String(formData.get("birthplace") || ""),
-        memo: String(formData.get("memo") || "")
+        birthplace: String(formData.get("birthplace") || "").trim(),
+        memo: String(formData.get("memo") || "").trim()
       };
-      if (!personInput.name.trim()) {
+      if (!personInput.name) {
         document.getElementById("formStatus").textContent = "氏名を入力してください。";
         return;
       }
-      addPerson(personInput);
-      event.currentTarget.reset();
-      document.getElementById("formStatus").textContent = "人物を登録しました。";
+
+      if (editingPersonId) {
+        // 既存人物の基本情報だけを更新。親子・配偶者の関係配列は変更しない。
+        const person = getPerson(editingPersonId);
+        if (!person) {
+          cancelPersonEdit();
+          document.getElementById("formStatus").textContent = "編集対象の人物が見つかりません。";
+          return;
+        }
+        Object.assign(person, personInput);
+        scheduleSave();
+        renderPeople();
+        const updatedName = person.name;
+        cancelPersonEdit();
+        document.getElementById("formStatus").textContent = updatedName + " の人物情報を更新しました。";
+      } else {
+        addPerson(personInput);
+        event.currentTarget.reset();
+        document.getElementById("formStatus").textContent = "人物を登録しました。";
+      }
     });
+
+    document.getElementById("personClearButton").addEventListener("click", () => {
+      document.getElementById("personForm").reset();
+      document.getElementById("formStatus").textContent = "";
+    });
+    document.getElementById("personCancelEditButton").addEventListener("click", cancelPersonEdit);
 
     document.getElementById("relationForm").addEventListener("submit", registerRelation);
     document.getElementById("relationKind").addEventListener("change", updateRelationFormState);
