@@ -63,6 +63,24 @@
     .relation-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
     .relation-text { min-width: 0; overflow-wrap: anywhere; }
     .relation-item button { flex-shrink: 0; }
+    /* 画面切り替え：各機能を一度に表示せず、下部ナビで切り替える */
+    body { padding-bottom: 78px; }
+    .screen-view { display: none; }
+    .screen-view.is-active { display: block; }
+    .bottom-navigation {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+      padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+      background: rgba(255,255,255,.97); border-top: 1px solid var(--line);
+    }
+    .navigation-button {
+      min-height: 48px; padding: 6px 4px; border: 0; border-radius: 8px;
+      background: transparent; color: var(--muted); font-size: 12px;
+    }
+    .navigation-button[aria-current="page"] { background: #e8edf3; color: var(--accent); font-weight: 700; }
+    .home-placeholder { text-align: center; padding: 42px 18px; }
+    .home-placeholder h2 { margin: 0 0 10px; font-size: 20px; }
+    .home-placeholder p { color: var(--muted); line-height: 1.7; }
     @media (max-width: 560px) { main { padding: 12px; } .field-grid { grid-template-columns: 1fr; } header { padding: 12px; } }
   </style>
 </head>
@@ -72,10 +90,23 @@
     <span id="saveState" aria-live="polite">保存準備完了</span>
   </header>
   <main>
-    <p class="notice">新しい家系図アプリのデータ管理部分です。人物情報と親子・配偶者の関係を分けて保存します。家系図の表示や関係登録は次の工程で追加します。</p>
+    <!-- 家系図画面：次工程で家系図の描画を配置する -->
+    <section class="screen-view is-active" data-screen="home">
+      <div class="panel home-placeholder">
+        <h2>家系図</h2>
+        <p>ここに家系図を表示します。<br>人物と関係の登録・確認は下のメニューから行えます。</p>
+        <div class="actions" style="justify-content:center">
+          <button class="primary" type="button" data-open-screen="people">人物を管理</button>
+          <button type="button" data-open-screen="relations">関係を管理</button>
+        </div>
+      </div>
+    </section>
 
-    <section class="panel">
-      <h2>人物を登録</h2>
+    <!-- 人物管理画面：人物の新規登録と登録済み人物一覧 -->
+    <section class="screen-view" data-screen="people">
+      <p class="notice">人物情報を登録・確認します。親子や配偶者の関係は、関係管理画面で登録します。</p>
+      <section class="panel">
+        <h2>人物を登録</h2>
       <form id="personForm">
         <div class="field-grid">
           <div class="full"><label for="personName">氏名（必須）</label><input id="personName" name="name" required maxlength="100" autocomplete="name"></div>
@@ -89,8 +120,16 @@
       <div id="formStatus" class="status" aria-live="polite"></div>
     </section>
 
-    <section class="panel">
-      <h2>関係を登録</h2>
+      <section class="panel">
+        <h2>登録済み人物</h2>
+        <div id="personList" class="person-list"></div>
+      </section>
+    </section>
+
+    <!-- 関係管理画面：親子・配偶者の登録と関係一覧 -->
+    <section class="screen-view" data-screen="relations">
+      <section class="panel">
+        <h2>関係を登録</h2>
       <form id="relationForm">
         <label for="basePersonSelect">基準となる人物</label>
         <select id="basePersonSelect" required></select>
@@ -130,27 +169,34 @@
       <p class="hint">親を追加したとき、同じ種類のもう一方の親が登録済みであれば、親同士を配偶者として自動登録します。子を追加したとき、基準人物に配偶者がいれば、配偶者も反対側の親として登録します。</p>
     </section>
 
-    <section class="panel">
-      <h2>登録済み人物</h2>
-      <div id="personList" class="person-list"></div>
+      <section class="panel">
+        <h2>登録済みの関係</h2>
+        <div id="relationList" class="relation-list"></div>
+      </section>
     </section>
 
-    <section class="panel">
-      <h2>登録済みの関係</h2>
-      <div id="relationList" class="relation-list"></div>
-    </section>
-
-    <section class="panel">
-      <h2>データ管理</h2>
+    <!-- データ管理画面：バックアップ・復元・初期化 -->
+    <section class="screen-view" data-screen="data">
+      <section class="panel">
+        <h2>データ管理</h2>
       <div class="actions">
         <button id="exportButton" class="primary" type="button">JSONを書き出す</button>
         <label class="file-button" for="importFile" style="margin:0;display:inline-flex;align-items:center;cursor:pointer">JSONを読み込む</label>
         <input id="importFile" class="hidden" type="file" accept="application/json,.json">
         <button id="resetButton" class="danger" type="button">全データを初期化</button>
       </div>
-      <div id="dataStatus" class="status" aria-live="polite"></div>
+        <div id="dataStatus" class="status" aria-live="polite"></div>
+      </section>
     </section>
   </main>
+
+  <!-- 下部ナビゲーション：暫定の4画面構成 -->
+  <nav class="bottom-navigation" aria-label="メインメニュー">
+    <button class="navigation-button" type="button" data-open-screen="home" aria-current="page">家系図</button>
+    <button class="navigation-button" type="button" data-open-screen="people">人物</button>
+    <button class="navigation-button" type="button" data-open-screen="relations">関係</button>
+    <button class="navigation-button" type="button" data-open-screen="data">データ</button>
+  </nav>
 
   <script>
     "use strict";
@@ -280,7 +326,7 @@
       if (shouldRender) renderPeople();
       return newPerson;
     }
-　
+
     function getPerson(personId) {
       return appData.people.find(person => person.id === personId) || null;
     }
@@ -688,6 +734,25 @@
       renderRelations();
       document.getElementById("dataStatus").textContent = "すべてのデータを初期化しました。";
       document.getElementById("relationStatus").textContent = "";
+    });
+
+    // 画面切り替え：画面を切り替えても入力・保存データは維持する
+    function openScreen(screenName) {
+      document.querySelectorAll(".screen-view").forEach(screenElement => {
+        screenElement.classList.toggle("is-active", screenElement.dataset.screen === screenName);
+      });
+      document.querySelectorAll(".navigation-button").forEach(buttonElement => {
+        if (buttonElement.dataset.openScreen === screenName) {
+          buttonElement.setAttribute("aria-current", "page");
+        } else {
+          buttonElement.removeAttribute("aria-current");
+        }
+      });
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+
+    document.querySelectorAll("[data-open-screen]").forEach(buttonElement => {
+      buttonElement.addEventListener("click", () => openScreen(buttonElement.dataset.openScreen));
     });
 
     renderPeople();
