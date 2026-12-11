@@ -83,8 +83,12 @@
     .tree-mode-switch { display: inline-flex; gap: 6px; }
     .tree-mode-switch button[aria-pressed="true"] { background: var(--accent); color: white; border-color: var(--accent); }
     .tree-caption { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 8px 0 0; }
-    .tree-viewport { width: 100%; min-height: 260px; max-height: 68vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background-color: #fcfbf9; background-image: radial-gradient(#e6e1d9 1px, transparent 1px); background-size: 18px 18px; }
-    .tree-canvas { position: relative; min-width: 100%; min-height: 240px; }
+    /* 家系図操作：表示領域内でキャンバスを移動・拡大縮小する */
+    .tree-zoom-controls { display: flex; align-items: center; gap: 6px; }
+    .tree-zoom-controls button { min-width: 42px; min-height: 38px; padding: 6px 10px; }
+    #treeZoomLabel { min-width: 48px; text-align: center; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .tree-viewport { position: relative; width: 100%; height: 65vh; min-height: 260px; max-height: 680px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; border: 1px solid var(--line); border-radius: 10px; background-color: #fcfbf9; background-image: radial-gradient(#e6e1d9 1px, transparent 1px); background-size: 18px 18px; }
+    .tree-canvas { position: absolute; left: 0; top: 0; min-width: 100%; min-height: 240px; transform-origin: 0 0; will-change: transform; }
     .tree-lines { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
     .tree-person { position: absolute; width: 148px; min-height: 66px; padding: 10px 9px; border: 1px solid #c9c3b9; border-radius: 10px; background: white; color: var(--text); text-align: left; box-shadow: 0 2px 5px rgba(40,35,25,.08); z-index: 1; }
     .tree-person.gender-male { background: var(--male); }
@@ -118,7 +122,13 @@
             <button id="adoptiveModeButton" type="button" aria-pressed="false">養親</button>
           </div>
         </div>
-        <div id="familyTreeViewport" class="tree-viewport" aria-label="家系図表示領域">
+        <div class="tree-zoom-controls" aria-label="家系図の拡大縮小" style="margin-bottom:10px">
+          <button id="treeZoomOutButton" type="button" aria-label="縮小">−</button>
+          <span id="treeZoomLabel" aria-live="polite">100%</span>
+          <button id="treeZoomInButton" type="button" aria-label="拡大">＋</button>
+          <button id="treeCenterButton" type="button">人物を中央に</button>
+        </div>
+        <div id="familyTreeViewport" class="tree-viewport" aria-label="家系図表示領域。1本指で移動、2本指で拡大縮小できます">
           <div id="familyTreeCanvas" class="tree-canvas"></div>
         </div>
         <div class="tree-legend">
@@ -328,6 +338,12 @@
     let editingPersonId = null;
     // 家系図の中心人物は、設定済みの起点人物を初期値にする
     let focusedTreePersonId = appData.displaySettings.rootPersonId || appData.people[0]?.id || null;
+    // 家系図の拡大率・移動量。画面切り替えや再描画後も操作状態を保持する。
+    const treeViewState = { scale: 1, x: 0, y: 0 };
+    const treePointers = new Map();
+    let treeGesture = null;
+    let treeGestureMoved = false;
+    let suppressNextTreeClick = false;
 
     function saveAppData() {
       try {
@@ -602,22 +618,151 @@
         personButton.addEventListener("click", () => {
           focusedTreePersonId = personId;
           renderFamilyTree();
-          const focusedCard = [...canvas.querySelectorAll(".tree-person")].find(card => card.dataset.personId === personId);
-          if (focusedCard) focusedCard.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
         });
         canvas.appendChild(personButton);
       }
 
       const modeLabel = appData.displaySettings.parentMode === "adoptive" ? "養親" : "実親";
       document.getElementById("treeStatus").textContent = `中心人物：${getPersonLabel(focusedTreePersonId)} ／ ${modeLabel}をたどって表示中（${treeData.discoveryOrder.length}人）`;
-      // 表示中の家系図では、中心人物が画面内に来るよう初期位置を合わせる。
-      if (document.querySelector('[data-screen="home"]').classList.contains("is-active")) {
-        const focusedCard = [...canvas.querySelectorAll(".tree-person")].find(card => card.dataset.personId === focusedTreePersonId);
-        if (focusedCard) focusedCard.scrollIntoView({ block: "center", inline: "center", behavior: "auto" });
-      }
+      // 再描画時は中心人物を表示領域の中央付近へ移動する。
+      centerTreeOnPerson(focusedTreePersonId);
       document.getElementById("biologicalModeButton").setAttribute("aria-pressed", String(appData.displaySettings.parentMode !== "adoptive"));
       document.getElementById("adoptiveModeButton").setAttribute("aria-pressed", String(appData.displaySettings.parentMode === "adoptive"));
     }
+
+    // 家系図キャンバスの移動・拡大縮小を反映し、表示領域の外へ完全に見失わないよう制限する。
+    function applyTreeTransform() {
+      const viewport = document.getElementById("familyTreeViewport");
+      const canvas = document.getElementById("familyTreeCanvas");
+      if (!viewport || !canvas) return;
+      const viewportWidth = viewport.clientWidth;
+      const viewportHeight = viewport.clientHeight;
+      const canvasWidth = canvas.offsetWidth;
+      const canvasHeight = canvas.offsetHeight;
+      const scaledWidth = canvasWidth * treeViewState.scale;
+      const scaledHeight = canvasHeight * treeViewState.scale;
+      const minimumX = Math.min(0, viewportWidth - scaledWidth);
+      const minimumY = Math.min(0, viewportHeight - scaledHeight);
+      treeViewState.x = scaledWidth <= viewportWidth ? (viewportWidth - scaledWidth) / 2 : Math.max(minimumX, Math.min(0, treeViewState.x));
+      treeViewState.y = scaledHeight <= viewportHeight ? (viewportHeight - scaledHeight) / 2 : Math.max(minimumY, Math.min(0, treeViewState.y));
+      canvas.style.transform = `translate(${treeViewState.x}px, ${treeViewState.y}px) scale(${treeViewState.scale})`;
+      const zoomLabel = document.getElementById("treeZoomLabel");
+      if (zoomLabel) zoomLabel.textContent = Math.round(treeViewState.scale * 100) + "%";
+    }
+
+    // 指定人物のカード中心が表示領域の中央に来るように移動する。
+    function centerTreeOnPerson(personId) {
+      const viewport = document.getElementById("familyTreeViewport");
+      const canvas = document.getElementById("familyTreeCanvas");
+      const personCard = [...canvas.querySelectorAll(".tree-person")].find(card => card.dataset.personId === personId);
+      if (!viewport || !personCard) {
+        applyTreeTransform();
+        return;
+      }
+      const cardCenterX = personCard.offsetLeft + personCard.offsetWidth / 2;
+      const cardCenterY = personCard.offsetTop + personCard.offsetHeight / 2;
+      treeViewState.x = viewport.clientWidth / 2 - cardCenterX * treeViewState.scale;
+      treeViewState.y = viewport.clientHeight / 2 - cardCenterY * treeViewState.scale;
+      applyTreeTransform();
+    }
+
+    // 指定位置を基準に拡大縮小し、指の下にあった位置が動かないようにする。
+    function zoomTreeAt(nextScale, anchorX, anchorY) {
+      const viewport = document.getElementById("familyTreeViewport");
+      const boundedScale = Math.max(0.35, Math.min(2.5, nextScale));
+      const contentX = (anchorX - treeViewState.x) / treeViewState.scale;
+      const contentY = (anchorY - treeViewState.y) / treeViewState.scale;
+      treeViewState.scale = boundedScale;
+      treeViewState.x = anchorX - contentX * boundedScale;
+      treeViewState.y = anchorY - contentY * boundedScale;
+      applyTreeTransform();
+    }
+
+    // 1本指ドラッグで移動、2本指ピンチで拡大縮小する。移動操作は人物タップと区別する。
+    const treeViewport = document.getElementById("familyTreeViewport");
+    treeViewport.addEventListener("pointerdown", event => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      // カードのタップを残すため pointerdown 自体はキャンセルせず、元の要素でポインターを捕捉する。
+      const captureTarget = event.target instanceof Element ? event.target : treeViewport;
+      if (typeof captureTarget.setPointerCapture === "function") captureTarget.setPointerCapture(event.pointerId);
+      treePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (treePointers.size === 1) {
+        treeGesture = { type: "pan", startX: event.clientX, startY: event.clientY, originX: treeViewState.x, originY: treeViewState.y };
+      } else if (treePointers.size >= 2) {
+        const pointerPositions = [...treePointers.values()].slice(0, 2);
+        const midpointX = (pointerPositions[0].x + pointerPositions[1].x) / 2;
+        const midpointY = (pointerPositions[0].y + pointerPositions[1].y) / 2;
+        const distance = Math.hypot(pointerPositions[0].x - pointerPositions[1].x, pointerPositions[0].y - pointerPositions[1].y);
+        const rect = treeViewport.getBoundingClientRect();
+        treeGesture = {
+          type: "pinch", startDistance: Math.max(1, distance), startScale: treeViewState.scale,
+          contentX: (midpointX - rect.left - treeViewState.x) / treeViewState.scale,
+          contentY: (midpointY - rect.top - treeViewState.y) / treeViewState.scale
+        };
+      }
+    });
+
+    treeViewport.addEventListener("pointermove", event => {
+      if (!treePointers.has(event.pointerId)) return;
+      event.preventDefault();
+      const previousPointer = treePointers.get(event.pointerId);
+      if (Math.hypot(event.clientX - previousPointer.x, event.clientY - previousPointer.y) > 5) treeGestureMoved = true;
+      treePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const rect = treeViewport.getBoundingClientRect();
+      if (treePointers.size >= 2 && treeGesture?.type === "pinch") {
+        const pointerPositions = [...treePointers.values()].slice(0, 2);
+        const midpointX = (pointerPositions[0].x + pointerPositions[1].x) / 2 - rect.left;
+        const midpointY = (pointerPositions[0].y + pointerPositions[1].y) / 2 - rect.top;
+        const distance = Math.hypot(pointerPositions[0].x - pointerPositions[1].x, pointerPositions[0].y - pointerPositions[1].y);
+        treeViewState.scale = Math.max(0.35, Math.min(2.5, treeGesture.startScale * distance / treeGesture.startDistance));
+        treeViewState.x = midpointX - treeGesture.contentX * treeViewState.scale;
+        treeViewState.y = midpointY - treeGesture.contentY * treeViewState.scale;
+        applyTreeTransform();
+      } else if (treePointers.size === 1 && treeGesture?.type === "pan") {
+        treeViewState.x = treeGesture.originX + event.clientX - treeGesture.startX;
+        treeViewState.y = treeGesture.originY + event.clientY - treeGesture.startY;
+        applyTreeTransform();
+      }
+    });
+
+    function finishTreePointer(event) {
+      if (!treePointers.has(event.pointerId)) return;
+      treePointers.delete(event.pointerId);
+      if (treeGestureMoved) suppressNextTreeClick = true;
+      if (treePointers.size === 1) {
+        const remainingPointer = [...treePointers.values()][0];
+        treeGesture = { type: "pan", startX: remainingPointer.x, startY: remainingPointer.y, originX: treeViewState.x, originY: treeViewState.y };
+      } else if (treePointers.size === 0) {
+        treeGesture = null;
+        treeGestureMoved = false;
+      }
+      applyTreeTransform();
+    }
+    treeViewport.addEventListener("pointerup", finishTreePointer);
+    treeViewport.addEventListener("pointercancel", finishTreePointer);
+    treeViewport.addEventListener("click", event => {
+      if (!suppressNextTreeClick) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      suppressNextTreeClick = false;
+    }, true);
+
+    // マウスホイールでも拡大縮小できるようにし、操作位置を基準にする。
+    treeViewport.addEventListener("wheel", event => {
+      event.preventDefault();
+      const rect = treeViewport.getBoundingClientRect();
+      const zoomFactor = event.deltaY < 0 ? 1.1 : 1 / 1.1;
+      zoomTreeAt(treeViewState.scale * zoomFactor, event.clientX - rect.left, event.clientY - rect.top);
+    }, { passive: false });
+
+    document.getElementById("treeZoomInButton").addEventListener("click", () => {
+      zoomTreeAt(treeViewState.scale * 1.2, treeViewport.clientWidth / 2, treeViewport.clientHeight / 2);
+    });
+    document.getElementById("treeZoomOutButton").addEventListener("click", () => {
+      zoomTreeAt(treeViewState.scale / 1.2, treeViewport.clientWidth / 2, treeViewport.clientHeight / 2);
+    });
+    document.getElementById("treeCenterButton").addEventListener("click", () => centerTreeOnPerson(focusedTreePersonId));
+    window.addEventListener("resize", () => applyTreeTransform());
 
     function renderPeople() {
       const listElement = document.getElementById("personList");
