@@ -682,10 +682,8 @@
         metaElement.className = "tree-person-meta";
         metaElement.textContent = person.birthDate || "生年月日未登録";
         personButton.append(nameElement, metaElement);
-        personButton.addEventListener("click", () => {
-          focusedTreePersonId = personId;
-          renderFamilyTree();
-        });
+        // 人物のタップ選択は、下の Pointer Events 側で処理する。
+        // ドラッグ中にブラウザ標準の click が発火して再描画されるのを防ぐ。
         canvas.appendChild(personButton);
       }
 
@@ -749,9 +747,10 @@
     const treeViewport = document.getElementById("familyTreeViewport");
     treeViewport.addEventListener("pointerdown", event => {
       if (event.pointerType === "mouse" && event.button !== 0) return;
-      // カードのタップを残すため pointerdown 自体はキャンセルせず、元の要素でポインターを捕捉する。
-      const captureTarget = event.target instanceof Element ? event.target : treeViewport;
-      if (typeof captureTarget.setPointerCapture === "function") captureTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      // ポインターは表示領域全体で捕捉する。カード自身で捕捉すると、
+      // スマホで指がカード外へ出た際に移動イベントを取りこぼす場合がある。
+      if (typeof treeViewport.setPointerCapture === "function") treeViewport.setPointerCapture(event.pointerId);
       treePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (treePointers.size === 1) {
         const personCard = event.target instanceof Element ? event.target.closest(".tree-person") : null;
@@ -762,7 +761,7 @@
         if (personId && personId === focusedTreePersonId && groupMembers?.length > 1) {
           treeGesture = { type: "reorder-pending", personId, groupKey, startX: event.clientX, startY: event.clientY, dropTargetPersonId: null };
         } else {
-          treeGesture = { type: "pan", startX: event.clientX, startY: event.clientY, originX: treeViewState.x, originY: treeViewState.y };
+          treeGesture = { type: "pan", personId, startX: event.clientX, startY: event.clientY, originX: treeViewState.x, originY: treeViewState.y };
         }
       } else if (treePointers.size >= 2) {
         const pointerPositions = [...treePointers.values()].slice(0, 2);
@@ -852,8 +851,10 @@
 
     function finishTreePointer(event) {
       if (!treePointers.has(event.pointerId)) return;
-      if (event.type === "pointerup" && treePointers.size === 1 && treeGesture?.type === "reorder" && treeGesture.dropTargetPersonId) {
-        commitSiblingReorder(treeGesture.personId, treeGesture.dropTargetPersonId, event.clientX);
+      const finishedGesture = treeGesture;
+      const wasTap = event.type === "pointerup" && treePointers.size === 1 && !treeGestureMoved;
+      if (event.type === "pointerup" && treePointers.size === 1 && finishedGesture?.type === "reorder" && finishedGesture.dropTargetPersonId) {
+        commitSiblingReorder(finishedGesture.personId, finishedGesture.dropTargetPersonId, event.clientX);
       }
       treeViewport.querySelectorAll(".tree-person.is-dragging, .tree-person.drop-target").forEach(card => {
         card.classList.remove("is-dragging", "drop-target");
@@ -861,6 +862,11 @@
       });
       treePointers.delete(event.pointerId);
       if (treeGestureMoved) suppressNextTreeClick = true;
+      // タップ選択もここで処理する。ポインター捕捉先を viewport に統一しても選択できる。
+      if (wasTap && finishedGesture?.personId) {
+        focusedTreePersonId = finishedGesture.personId;
+        renderFamilyTree();
+      }
       if (treePointers.size === 1) {
         const remainingPointer = [...treePointers.values()][0];
         treeGesture = { type: "pan", startX: remainingPointer.x, startY: remainingPointer.y, originX: treeViewState.x, originY: treeViewState.y };
