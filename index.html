@@ -100,8 +100,8 @@
       box-shadow: 0 0 0 5px rgba(83,107,138,.14), 0 3px 8px rgba(40,35,25,.14);
     }
     /* 選択中の人物には「選択中」ラベルを付け、操作対象であることを視覚的に示す */
-    .tree-person.is-focused::after {
-      content: "選択中";
+    .tree-person.is-focused.is-reorderable::after {
+      content: "ドラッグで並び替え";
       position: absolute;
       top: -9px;
       right: 7px;
@@ -114,6 +114,9 @@
       line-height: 1.5;
       pointer-events: none;
     }
+    .tree-person.is-focused:not(.is-reorderable)::after { content: "選択中"; }
+    .tree-person.is-dragging { opacity: .62; z-index: 4; outline: 2px dashed var(--accent); outline-offset: 3px; pointer-events: none; }
+    .tree-person.drop-target { outline: 3px solid #b47735; outline-offset: 3px; z-index: 3; }
     .tree-person-name { display: block; font-weight: 700; font-size: 13px; overflow-wrap: anywhere; }
     .tree-person-meta { display: block; margin-top: 4px; color: #625f59; font-size: 11px; }
     .tree-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; color: var(--muted); font-size: 12px; }
@@ -153,7 +156,7 @@
         <div class="tree-legend">
           <span><i class="tree-legend-line"></i>実親子</span>
           <span><i class="tree-legend-line adoptive"></i>養親子</span>
-          <span>人物をタップすると選択状態になり、中心に表示します。配置変更は次の工程で追加します。</span>
+          <span>人物をタップして選択し、表示された案内に従って兄弟姉妹のカード上へドラッグすると並び替えできます。</span>
         </div>
         <p id="treeStatus" class="tree-caption" aria-live="polite"></p>
         <div class="actions" style="margin-top:12px">
@@ -352,6 +355,8 @@
     }
 
     let appData = loadAppData();
+    if (!appData.displaySettings) appData.displaySettings = createEmptyAppData().displaySettings;
+    if (!appData.displaySettings.siblingOrders) appData.displaySettings.siblingOrders = {};
     let saveTimerId = null;
     // 人物編集対象ID：人物情報だけを更新し、関係データには触れない
     let editingPersonId = null;
@@ -363,6 +368,9 @@
     let treeGesture = null;
     let treeGestureMoved = false;
     let suppressNextTreeClick = false;
+    // 現在の家系図で、同じ親を持つ人物を兄弟姉妹グループとして扱う。
+    let treeSiblingGroupByPersonId = new Map();
+    let treeSiblingMembersByKey = new Map();
 
     function saveAppData() {
       try {
@@ -533,11 +541,46 @@
         focusedTreePersonId = appData.displaySettings.rootPersonId || people[0].id;
       }
       const treeData = collectFamilyTree(focusedTreePersonId);
+      // 親IDの組み合わせを兄弟姉妹グループのキーにする。人物データ自体には並び順を持たせない。
+      treeSiblingGroupByPersonId = new Map();
+      treeSiblingMembersByKey = new Map();
+      const parentIdsByChild = new Map();
+      for (const relation of treeData.parentRelations) {
+        if (!parentIdsByChild.has(relation.childId)) parentIdsByChild.set(relation.childId, new Set());
+        parentIdsByChild.get(relation.childId).add(relation.parentId);
+      }
+      for (const personId of treeData.discoveryOrder) {
+        const parentIds = [...(parentIdsByChild.get(personId) || [])].sort();
+        const groupKey = parentIds.length ? "parents:" + parentIds.join("|") : "person:" + personId;
+        treeSiblingGroupByPersonId.set(personId, groupKey);
+        if (!treeSiblingMembersByKey.has(groupKey)) treeSiblingMembersByKey.set(groupKey, []);
+        treeSiblingMembersByKey.get(groupKey).push(personId);
+      }
+
       const generationGroups = new Map();
       for (const personId of treeData.discoveryOrder) {
         const generation = treeData.generationById.get(personId);
         if (!generationGroups.has(generation)) generationGroups.set(generation, []);
         generationGroups.get(generation).push(personId);
+      }
+      // 保存済みの兄弟姉妹順を、同じ世代行の該当カード位置にだけ反映する。
+      for (const rowPeople of generationGroups.values()) {
+        const groupKeysInRow = [...new Set(rowPeople.map(personId => treeSiblingGroupByPersonId.get(personId)))];
+        for (const groupKey of groupKeysInRow) {
+          const rowIndexes = rowPeople.map((personId, index) => treeSiblingGroupByPersonId.get(personId) === groupKey ? index : -1).filter(index => index >= 0);
+          if (rowIndexes.length < 2) continue;
+          const savedOrder = appData.displaySettings.siblingOrders?.[groupKey] || [];
+          const groupPeople = rowIndexes.map(index => rowPeople[index]);
+          groupPeople.sort((firstId, secondId) => {
+            const firstSavedIndex = savedOrder.indexOf(firstId);
+            const secondSavedIndex = savedOrder.indexOf(secondId);
+            if (firstSavedIndex < 0 && secondSavedIndex < 0) return 0;
+            if (firstSavedIndex < 0) return 1;
+            if (secondSavedIndex < 0) return -1;
+            return firstSavedIndex - secondSavedIndex;
+          });
+          rowIndexes.forEach((rowIndex, groupIndex) => { rowPeople[rowIndex] = groupPeople[groupIndex]; });
+        }
       }
       const generations = [...generationGroups.keys()].sort((first, second) => first - second);
       const cardWidth = window.matchMedia("(max-width: 560px)").matches ? 132 : 148;
@@ -625,8 +668,13 @@
         personButton.className = "tree-person gender-" + person.gender + (personId === focusedTreePersonId ? " is-focused" : "");
         personButton.style.left = position.x + "px";
         personButton.style.top = position.y + "px";
-        personButton.setAttribute("aria-label", person.name + "を中心に表示");
         personButton.dataset.personId = personId;
+        personButton.dataset.siblingGroupKey = treeSiblingGroupByPersonId.get(personId) || "person:" + personId;
+        const siblingCount = treeSiblingMembersByKey.get(personButton.dataset.siblingGroupKey)?.length || 1;
+        if (personId === focusedTreePersonId && siblingCount > 1) personButton.classList.add("is-reorderable");
+        personButton.setAttribute("aria-label", siblingCount > 1
+          ? person.name + (personId === focusedTreePersonId ? "。選択中。ドラッグで兄弟姉妹の並び替え" : "を中心に表示")
+          : person.name + "を中心に表示");
         const nameElement = document.createElement("span");
         nameElement.className = "tree-person-name";
         nameElement.textContent = person.name;
@@ -706,7 +754,16 @@
       if (typeof captureTarget.setPointerCapture === "function") captureTarget.setPointerCapture(event.pointerId);
       treePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (treePointers.size === 1) {
-        treeGesture = { type: "pan", startX: event.clientX, startY: event.clientY, originX: treeViewState.x, originY: treeViewState.y };
+        const personCard = event.target instanceof Element ? event.target.closest(".tree-person") : null;
+        const personId = personCard?.dataset.personId || null;
+        const groupKey = personId ? treeSiblingGroupByPersonId.get(personId) : null;
+        const groupMembers = groupKey ? treeSiblingMembersByKey.get(groupKey) : null;
+        // 選択中の人物カードだけを並び替え元にする。未選択カードのドラッグは従来どおり画面移動。
+        if (personId && personId === focusedTreePersonId && groupMembers?.length > 1) {
+          treeGesture = { type: "reorder-pending", personId, groupKey, startX: event.clientX, startY: event.clientY, dropTargetPersonId: null };
+        } else {
+          treeGesture = { type: "pan", startX: event.clientX, startY: event.clientY, originX: treeViewState.x, originY: treeViewState.y };
+        }
       } else if (treePointers.size >= 2) {
         const pointerPositions = [...treePointers.values()].slice(0, 2);
         const midpointX = (pointerPositions[0].x + pointerPositions[1].x) / 2;
@@ -728,6 +785,30 @@
       if (Math.hypot(event.clientX - previousPointer.x, event.clientY - previousPointer.y) > 5) treeGestureMoved = true;
       treePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       const rect = treeViewport.getBoundingClientRect();
+      if (treePointers.size === 1 && treeGesture?.type === "reorder-pending") {
+        if (Math.hypot(event.clientX - treeGesture.startX, event.clientY - treeGesture.startY) > 8) {
+          treeGesture.type = "reorder";
+          const draggedCard = [...treeViewport.querySelectorAll(".tree-person")].find(card => card.dataset.personId === treeGesture.personId);
+          draggedCard?.classList.add("is-dragging");
+        }
+      }
+      if (treePointers.size === 1 && treeGesture?.type === "reorder") {
+        const draggedCard = [...treeViewport.querySelectorAll(".tree-person")].find(card => card.dataset.personId === treeGesture.personId);
+        if (draggedCard) {
+          const deltaX = (event.clientX - treeGesture.startX) / treeViewState.scale;
+          const deltaY = (event.clientY - treeGesture.startY) / treeViewState.scale;
+          draggedCard.style.transform = `translate(${deltaX}px, ${deltaY}px)`;
+        }
+        const targetElement = document.elementFromPoint(event.clientX, event.clientY);
+        const targetCard = targetElement instanceof Element ? targetElement.closest(".tree-person") : null;
+        const targetPersonId = targetCard?.dataset.personId || null;
+        const isValidTarget = targetPersonId && targetPersonId !== treeGesture.personId
+          && treeSiblingGroupByPersonId.get(targetPersonId) === treeGesture.groupKey;
+        treeViewport.querySelectorAll(".tree-person.drop-target").forEach(card => card.classList.remove("drop-target"));
+        treeGesture.dropTargetPersonId = isValidTarget ? targetPersonId : null;
+        if (isValidTarget) targetCard.classList.add("drop-target");
+        return;
+      }
       if (treePointers.size >= 2 && treeGesture?.type === "pinch") {
         const pointerPositions = [...treePointers.values()].slice(0, 2);
         const midpointX = (pointerPositions[0].x + pointerPositions[1].x) / 2 - rect.left;
@@ -744,8 +825,40 @@
       }
     });
 
+    // 選択中の人物を同じ兄弟姉妹グループのカードへドロップし、順番だけを保存する。
+    function commitSiblingReorder(draggedPersonId, targetPersonId, dropClientX) {
+      if (!draggedPersonId || !targetPersonId) return false;
+      const groupKey = treeSiblingGroupByPersonId.get(draggedPersonId);
+      if (!groupKey || treeSiblingGroupByPersonId.get(targetPersonId) !== groupKey) return false;
+      const groupCards = [...treeViewport.querySelectorAll(".tree-person")]
+        .filter(card => card.dataset.siblingGroupKey === groupKey)
+        .sort((firstCard, secondCard) => firstCard.offsetTop - secondCard.offsetTop || firstCard.offsetLeft - secondCard.offsetLeft);
+      const orderedPersonIds = groupCards.map(card => card.dataset.personId);
+      const draggedIndex = orderedPersonIds.indexOf(draggedPersonId);
+      const targetIndex = orderedPersonIds.indexOf(targetPersonId);
+      if (draggedIndex < 0 || targetIndex < 0) return false;
+      orderedPersonIds.splice(draggedIndex, 1);
+      const targetCard = groupCards.find(card => card.dataset.personId === targetPersonId);
+      const targetBounds = targetCard.getBoundingClientRect();
+      const insertBefore = dropClientX < targetBounds.left + targetBounds.width / 2;
+      const adjustedTargetIndex = orderedPersonIds.indexOf(targetPersonId);
+      orderedPersonIds.splice(adjustedTargetIndex + (insertBefore ? 0 : 1), 0, draggedPersonId);
+      appData.displaySettings.siblingOrders[groupKey] = orderedPersonIds;
+      scheduleSave();
+      renderFamilyTree();
+      document.getElementById("treeStatus").textContent = "兄弟姉妹の並び順を保存しました。";
+      return true;
+    }
+
     function finishTreePointer(event) {
       if (!treePointers.has(event.pointerId)) return;
+      if (event.type === "pointerup" && treePointers.size === 1 && treeGesture?.type === "reorder" && treeGesture.dropTargetPersonId) {
+        commitSiblingReorder(treeGesture.personId, treeGesture.dropTargetPersonId, event.clientX);
+      }
+      treeViewport.querySelectorAll(".tree-person.is-dragging, .tree-person.drop-target").forEach(card => {
+        card.classList.remove("is-dragging", "drop-target");
+        card.style.transform = "";
+      });
       treePointers.delete(event.pointerId);
       if (treeGestureMoved) suppressNextTreeClick = true;
       if (treePointers.size === 1) {
