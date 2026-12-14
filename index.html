@@ -112,7 +112,13 @@
       font-size: 10px;
       font-weight: 700;
       line-height: 1.5;
+      white-space: nowrap;
       pointer-events: none;
+    }
+    /* 人物カードをドラッグしている間は、ドロップ操作の案内に切り替える */
+    .tree-person.is-focused.is-reorderable.is-dragging::after {
+      content: "人物に重ねて入れ替え";
+      background: #8a5a20;
     }
     .tree-person.is-focused:not(.is-reorderable)::after { content: "選択中"; }
     .tree-person.is-dragging { opacity: .62; z-index: 4; outline: 2px dashed var(--accent); outline-offset: 3px; pointer-events: none; }
@@ -541,17 +547,27 @@
         focusedTreePersonId = appData.displaySettings.rootPersonId || people[0].id;
       }
       const treeData = collectFamilyTree(focusedTreePersonId);
-      // 親IDの組み合わせを兄弟姉妹グループのキーにする。人物データ自体には並び順を持たせない。
+      // 選択中の実親・養親モードにおいて、父母の両方が同じ人物だけを
+      // 並び替え可能な兄弟姉妹グループにする。片親だけが共通する人物は対象外。
       treeSiblingGroupByPersonId = new Map();
       treeSiblingMembersByKey = new Map();
       const parentIdsByChild = new Map();
+      const selectedParentMode = appData.displaySettings.parentMode || "biological";
       for (const relation of treeData.parentRelations) {
-        if (!parentIdsByChild.has(relation.childId)) parentIdsByChild.set(relation.childId, new Set());
-        parentIdsByChild.get(relation.childId).add(relation.parentId);
+        if (relation.relationshipType !== selectedParentMode) continue;
+        if (!parentIdsByChild.has(relation.childId)) {
+          parentIdsByChild.set(relation.childId, { fatherId: null, motherId: null });
+        }
+        const parentSet = parentIdsByChild.get(relation.childId);
+        if (relation.parentRole === "father") parentSet.fatherId = relation.parentId;
+        if (relation.parentRole === "mother") parentSet.motherId = relation.parentId;
       }
       for (const personId of treeData.discoveryOrder) {
-        const parentIds = [...(parentIdsByChild.get(personId) || [])].sort();
-        const groupKey = parentIds.length ? "parents:" + parentIds.join("|") : "person:" + personId;
+        const parentSet = parentIdsByChild.get(personId);
+        const hasBothSameParents = Boolean(parentSet?.fatherId && parentSet?.motherId);
+        const groupKey = hasBothSameParents
+          ? `parents:father:${parentSet.fatherId}|mother:${parentSet.motherId}`
+          : "person:" + personId;
         treeSiblingGroupByPersonId.set(personId, groupKey);
         if (!treeSiblingMembersByKey.has(groupKey)) treeSiblingMembersByKey.set(groupKey, []);
         treeSiblingMembersByKey.get(groupKey).push(personId);
@@ -673,7 +689,7 @@
         const siblingCount = treeSiblingMembersByKey.get(personButton.dataset.siblingGroupKey)?.length || 1;
         if (personId === focusedTreePersonId && siblingCount > 1) personButton.classList.add("is-reorderable");
         personButton.setAttribute("aria-label", siblingCount > 1
-          ? person.name + (personId === focusedTreePersonId ? "。選択中。ドラッグで兄弟姉妹の並び替え" : "を中心に表示")
+          ? person.name + (personId === focusedTreePersonId ? "。選択中。両親が同じ兄弟姉妹に重ねてドラッグで入れ替え" : "を中心に表示")
           : person.name + "を中心に表示");
         const nameElement = document.createElement("span");
         nameElement.className = "tree-person-name";
@@ -792,6 +808,7 @@
         }
       }
       if (treePointers.size === 1 && treeGesture?.type === "reorder") {
+        // ドラッグ中は人物カード上の案内を「人物に重ねて入れ替え」に切り替える。
         const draggedCard = [...treeViewport.querySelectorAll(".tree-person")].find(card => card.dataset.personId === treeGesture.personId);
         if (draggedCard) {
           const deltaX = (event.clientX - treeGesture.startX) / treeViewState.scale;
