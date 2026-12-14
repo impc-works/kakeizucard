@@ -764,9 +764,9 @@
     treeViewport.addEventListener("pointerdown", event => {
       if (event.pointerType === "mouse" && event.button !== 0) return;
       event.preventDefault();
-      // ポインターは表示領域全体で捕捉する。カード自身で捕捉すると、
-      // スマホで指がカード外へ出た際に移動イベントを取りこぼす場合がある。
-      if (typeof treeViewport.setPointerCapture === "function") treeViewport.setPointerCapture(event.pointerId);
+      // 移動中のイベントは document 側で受け取る。
+      // 表示領域やカードでポインターを捕捉すると、Android の WebView で
+      // ドラッグ中の移動先判定が不安定になる場合があるため、捕捉には依存しない。
       treePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (treePointers.size === 1) {
         const personCard = event.target instanceof Element ? event.target.closest(".tree-person") : null;
@@ -793,7 +793,7 @@
       }
     });
 
-    treeViewport.addEventListener("pointermove", event => {
+    document.addEventListener("pointermove", event => {
       if (!treePointers.has(event.pointerId)) return;
       event.preventDefault();
       const previousPointer = treePointers.get(event.pointerId);
@@ -811,6 +811,8 @@
         // ドラッグ中は人物カード上の案内を「人物に重ねて入れ替え」に切り替える。
         const draggedCard = [...treeViewport.querySelectorAll(".tree-person")].find(card => card.dataset.personId === treeGesture.personId);
         if (draggedCard) {
+          const statusElement = document.getElementById("treeStatus");
+          if (statusElement) statusElement.textContent = "人物に重ねて入れ替え";
           const deltaX = (event.clientX - treeGesture.startX) / treeViewState.scale;
           const deltaY = (event.clientY - treeGesture.startY) / treeViewState.scale;
           draggedCard.style.transform = `translate(${deltaX}px, ${deltaY}px)`;
@@ -893,8 +895,10 @@
       }
       applyTreeTransform();
     }
-    treeViewport.addEventListener("pointerup", finishTreePointer);
-    treeViewport.addEventListener("pointercancel", finishTreePointer);
+    // 指がカードや表示領域の外へ出ても、ドロップまで追跡できるよう document で受け取る。
+    document.addEventListener("pointerup", finishTreePointer);
+    document.addEventListener("pointercancel", finishTreePointer);
+    document.addEventListener("lostpointercapture", finishTreePointer);
     treeViewport.addEventListener("click", event => {
       if (!suppressNextTreeClick) return;
       event.preventDefault();
