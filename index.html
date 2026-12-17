@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>家系図アプリ - 画面モック</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f7f8fa;
+    --surface: #ffffff;
+    --ink: #27313b;
+    --muted: #87919c;
+    --line: #aeb8c3;
+    --male: #dceaf7;
+    --male-line: #7da7ce;
+    --female: #f7e2e9;
+    --female-line: #d49aae;
+    --accent: #456f98;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #e9edf1;
+    color: var(--ink);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  .device {
+    width: min(100%, 430px);
+    min-height: 100svh;
+    margin: 0 auto;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 0 28px #26374618;
+  }
+  header {
+    height: 54px;
+    flex: 0 0 54px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 17px;
+    background: var(--surface);
+  }
+  .header-group, .nav, .tools { display: flex; align-items: center; }
+  .header-group { gap: 19px; }
+  button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    padding: 8px;
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    border-radius: 12px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:active { background: #e8edf2; }
+  .icon { width: 22px; height: 22px; display: block; }
+  .header-title { font-size: 14px; font-weight: 600; letter-spacing: .04em; }
+  main {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 570px;
+    overflow: hidden;
+    background:
+      radial-gradient(#d9e0e7 0.7px, transparent 0.7px);
+    background-size: 19px 19px;
+  }
+  .mode-switch {
+    position: absolute;
+    top: 13px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 5px;
+    padding: 4px;
+    border-radius: 18px;
+    background: #ffffffd9;
+    box-shadow: 0 2px 12px #26374612;
+    z-index: 2;
+  }
+  .mode-switch button { width: 38px; height: 34px; color: var(--muted); }
+  .mode-switch button.active { color: var(--accent); background: #eaf1f7; }
+  .tree {
+    position: absolute;
+    inset: 68px 10px 78px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .tree svg { width: 100%; height: 100%; overflow: visible; }
+  .person { cursor: pointer; }
+  .person rect { stroke-width: 1.5; rx: 12; }
+  .person.male rect { fill: var(--male); stroke: var(--male-line); }
+  .person.female rect { fill: var(--female); stroke: var(--female-line); }
+  .person.selected rect { stroke: #456f98; stroke-width: 3; }
+  .person text { font-size: 11px; fill: #34404b; text-anchor: middle; dominant-baseline: middle; }
+  .relation { fill: none; stroke: var(--line); stroke-width: 1.8; stroke-linecap: round; }
+  .adoptive { stroke-width: 4.2; }
+  .adoptive-inner { stroke: var(--bg); stroke-width: 1.3; }
+  .floating-tools {
+    position: absolute;
+    right: 13px;
+    bottom: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 5px;
+    border-radius: 18px;
+    background: #ffffffdf;
+    box-shadow: 0 3px 14px #26374616;
+  }
+  .floating-tools button { width: 38px; height: 38px; color: #536474; }
+  .hint {
+    position: absolute;
+    left: 14px;
+    bottom: 23px;
+    font-size: 10px;
+    color: var(--muted);
+    background: #ffffffc9;
+    padding: 5px 8px;
+    border-radius: 10px;
+  }
+  nav {
+    height: 66px;
+    flex: 0 0 66px;
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    padding: 0 12px env(safe-area-inset-bottom);
+    background: var(--surface);
+  }
+  nav button { width: 58px; height: 52px; color: #929ca6; gap: 2px; }
+  nav button.active { color: var(--accent); }
+  nav small { font-size: 9px; letter-spacing: .02em; }
+  .note {
+    max-width: 430px;
+    margin: 0 auto;
+    padding: 13px 18px 22px;
+    color: #53606c;
+    font-size: 12px;
+    line-height: 1.65;
+  }
+  @media (min-width: 600px) {
+    body { padding: 20px 0; }
+    .device { min-height: 820px; border-radius: 22px; }
+    main { min-height: 700px; }
+  }
+</style>
+</head>
+<body>
+<div class="device">
+  <header>
+    <div class="header-group">
+      <button aria-label="メニュー" title="メニュー">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <span class="header-title">Family Tree</span>
+    </div>
+    <button aria-label="設定" title="設定">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.7 1.7-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5v.2h-2.4v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1L8 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H6.7v-2.4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9L8 8.6l1.7-1.7.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.5v-.2h2.4v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1 1.7 1.7-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1h.2V14h-.2a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </header>
+
+  <main>
+    <div class="mode-switch" aria-label="表示範囲">
+      <button class="active" aria-label="全体表示" title="全体表示">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M12 7v4M5 16v-3h14v3M12 11H5"/></svg>
+      </button>
+      <button aria-label="一部表示" title="一部表示">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="18" r="2"/><path d="M12 7v9"/></svg>
+      </button>
+    </div>
+
+    <div class="tree">
+      <svg viewBox="0 0 360 500" role="img" aria-label="家系図のサンプル">
+        <!-- relationship lines -->
+        <path class="relation" d="M112 88 H248 M180 88 V150 M112 150 H248 M180 150 V218 M112 218 H248 M180 218 V286 M180 286 V350"/>
+        <path class="relation" d="M70 150 V218 M290 150 V218"/>
+        <path class="relation" d="M112 286 H248"/>
+        <!-- top generation -->
+        <g class="person male" transform="translate(76 48)"><rect width="72" height="40"/><text x="36" y="20">祖父</text></g>
+        <g class="person female" transform="translate(212 48)"><rect width="72" height="40"/><text x="36" y="20">祖母</text></g>
+        <!-- middle generation -->
+        <g class="person male" transform="translate(76 130)"><rect width="72" height="40"/><text x="36" y="20">父</text></g>
+        <g class="person female" transform="translate(212 130)"><rect width="72" height="40"/><text x="36" y="20">母</text></g>
+        <!-- sibling generation -->
+        <g class="person female" transform="translate(24 198)"><rect width="72" height="40"/><text x="36" y="20">姉</text></g>
+        <g class="person male selected" transform="translate(144 198)"><rect width="72" height="40"/><text x="36" y="20">本人</text></g>
+        <g class="person male" transform="translate(264 198)"><rect width="72" height="40"/><text x="36" y="20">弟</text></g>
+        <!-- spouse -->
+        <path class="relation" d="M216 218 H264"/>
+        <g class="person female" transform="translate(264 266)"><rect width="72" height="40"/><text x="36" y="20">配偶者</text></g>
+        <!-- children -->
+        <path class="relation" d="M180 238 V350 H112 V380 M180 350 H248 V380"/>
+        <g class="person male" transform="translate(76 380)"><rect width="72" height="40"/><text x="36" y="20">子</text></g>
+        <g class="person female" transform="translate(212 380)"><rect width="72" height="40"/><text x="36" y="20">子</text></g>
+      </svg>
+    </div>
+
+    <div class="hint">人物枠のどこでもタップして起点を変更</div>
+    <div class="floating-tools">
+      <button aria-label="拡大" title="拡大"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="M16 16l4.5 4.5M10.8 7.5v6.6M7.5 10.8h6.6"/></svg></button>
+      <button aria-label="縮小" title="縮小"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="M16 16l4.5 4.5M7.5 10.8h6.6"/></svg></button>
+      <button aria-label="全体を画面に収める" title="全体を画面に収める"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/></svg></button>
+    </div>
+  </main>
+
+  <nav>
+    <button aria-label="ホーム" title="ホーム">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>
+      <small>Home</small>
+    </button>
+    <button class="active" aria-label="家系図" title="家系図">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M12 7v4M5 16v-3h14v3"/></svg>
+      <small>Tree</small>
+    </button>
+    <button aria-label="人物検索" title="人物検索">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <small>Search</small>
+    </button>
+    <button aria-label="人物追加" title="人物追加">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c.6-4 3.7-6 8-6 2 0 3.6.4 4.8 1.2M19 16v6M16 19h6"/></svg>
+      <small>Add</small>
+    </button>
+  </nav>
+</div>
+<div class="note">
+  <strong>画面モック（初稿）</strong><br>
+  これは配置と雰囲気を確認するための静的サンプルです。ボタンや人物枠はまだ実際の機能には接続していません。人物の位置・線・色・アイコン配置は、確認後に調整します。
+</div>
+</body>
+</html>
